@@ -1,0 +1,6 @@
+{
+  "name": "TrendPulse AI",
+  "description": "AI-powered trending news discovery, editorial writing studio, graphic generator, and official Meta Facebook Page publishing platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

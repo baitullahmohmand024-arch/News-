@@ -1,0 +1,115 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-urdu: 'Noto Naskh Arabic', 'Plus Jakarta Sans', serif;
+
+    --canvas: #F8F7F3;
+    --surface: #FFFFFF;
+    --surface-elevated: #EFECE5;
+    --border-subtle: rgba(11, 20, 36, 0.10);
+    --border-strong: rgba(11, 20, 36, 0.18);
+    --ink-primary: #0B1424;
+    --ink-secondary: #4B5B70;
+    --accent-gold: #A87B28;
+    --accent-gold-hover: #8E661F;
+    --accent-gold-ink: #FFFFFF;
+  }
+
+  .dark {
+    --canvas: #0B1424;
+    --surface: #101C30;
+    --surface-elevated: #17263B;
+    --border-subtle: rgba(248, 247, 243, 0.08);
+    --border-strong: rgba(248, 247, 243, 0.16);
+    --ink-primary: #F8F7F3;
+    --ink-secondary: #9BA8BA;
+    --accent-gold: #D6A64B;
+    --accent-gold-hover: #E3B864;
+    --accent-gold-ink: #0B1424;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--canvas);
+    color: var(--ink-primary);
+    scroll-behavior: smooth;
+  }
+
+  .dark body {
+    letter-spacing: 0.006em;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 2px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-urdu {
+  font-family: var(--font-urdu);
+  direction: rtl;
+  text-align: right;
+  line-height: 2.05;
+}
+
+.tp-canvas {
+  background-color: var(--canvas);
+  color: var(--ink-primary);
+}
+
+.tp-surface {
+  background-color: var(--surface);
+  border: 1px solid var(--border-subtle);
+}
+
+.tp-elevated {
+  background-color: var(--surface-elevated);
+}
+
+.tp-border {
+  border-color: var(--border-subtle);
+}
+
+.tp-muted {
+  color: var(--ink-secondary);
+}
+
+.tp-gold-text {
+  color: var(--accent-gold);
+}
+
+.tp-btn-gold {
+  background-color: var(--accent-gold);
+  color: var(--accent-gold-ink);
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1), transform 140ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tp-btn-gold:hover:not(:disabled) {
+  background-color: var(--accent-gold-hover);
+}
+
+.tp-btn-gold:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,382 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwnerEmail() {
+      return isVerifiedUser() && request.auth.token.email == 'baitullahmohmand024@gmail.com';
+    }
+
+    function isOwner() {
+      return isVerifiedUser() && (
+        isBootstrappedOwnerEmail() ||
+        exists(/databases/$(database)/documents/owners/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidList(data, key, maxLen) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isValidOwner(data) {
+      return data.keys().hasAll(['uid', 'email', 'claimedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'claimedAt']) &&
+        data.uid is string && data.uid == request.auth.uid && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 254 &&
+        data.claimedAt is string && data.claimedAt.size() <= 64;
+    }
+
+    function isValidArticle(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'title', 'summary', 'url', 'urlHash', 'titleFingerprint',
+          'source', 'category', 'country', 'language', 'publishedAt', 'discoveredAt',
+          'isTrending', 'trendingReason', 'corroborationCount', 'corroboratingSources', 'status'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'legacyId', 'title', 'summary', 'url', 'urlHash', 'titleFingerprint',
+          'source', 'category', 'country', 'language', 'publishedAt', 'discoveredAt',
+          'isTrending', 'trendingReason', 'corroborationCount', 'corroboratingSources', 'status'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        (!('legacyId' in data) || data.legacyId == null || data.legacyId is number) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 600 &&
+        data.summary is string && data.summary.size() <= 2000 &&
+        data.url is string && data.url.size() >= 8 && data.url.size() <= 2048 &&
+        data.urlHash is string && data.urlHash.size() >= 8 && data.urlHash.size() <= 64 &&
+        data.titleFingerprint is string && data.titleFingerprint.size() <= 500 &&
+        data.source is string && data.source.size() >= 1 && data.source.size() <= 200 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 100 &&
+        data.country is string && data.country.size() <= 100 &&
+        data.language in ['en', 'ur'] &&
+        data.publishedAt is string && data.publishedAt.size() <= 64 &&
+        data.discoveredAt is string && data.discoveredAt.size() <= 64 &&
+        data.isTrending is bool &&
+        data.trendingReason is string && data.trendingReason.size() <= 600 &&
+        data.corroborationCount is number && data.corroborationCount >= 1 && data.corroborationCount <= 100 &&
+        data.corroboratingSources is list && data.corroboratingSources.size() <= 30 &&
+        data.status in ['new', 'drafted', 'published', 'held', 'ignored'];
+    }
+
+    function isValidGeneratedPost(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'articleId', 'headline', 'summary', 'facebookCaption',
+          'hashtags', 'sourceAttribution', 'originalUrl', 'sourceName', 'category',
+          'language', 'languageReason', 'verificationStatus', 'verificationNotes',
+          'editorialFlags', 'groundingSources', 'visualConcept',
+          'imageRefId', 'imageStorageType', 'imageFormat', 'imageTemplate',
+          'reviewStatus', 'holdReason', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'legacyId', 'articleId', 'headline', 'summary', 'facebookCaption',
+          'hashtags', 'sourceAttribution', 'originalUrl', 'sourceName', 'category',
+          'language', 'languageReason', 'verificationStatus', 'verificationNotes',
+          'editorialFlags', 'groundingSources', 'visualConcept',
+          'imageRefId', 'imageStorageType', 'imageFormat', 'imageTemplate',
+          'reviewStatus', 'holdReason', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        (!('legacyId' in data) || data.legacyId == null || data.legacyId is number) &&
+        data.articleId is string && data.articleId.size() >= 1 && data.articleId.size() <= 128 &&
+        data.headline is string && data.headline.size() >= 1 && data.headline.size() <= 500 &&
+        data.summary is string && data.summary.size() <= 2500 &&
+        data.facebookCaption is string && data.facebookCaption.size() >= 1 && data.facebookCaption.size() <= 6000 &&
+        data.hashtags is list && data.hashtags.size() <= 25 &&
+        data.sourceAttribution is string && data.sourceAttribution.size() <= 500 &&
+        data.originalUrl is string && data.originalUrl.size() <= 2048 &&
+        data.sourceName is string && data.sourceName.size() <= 200 &&
+        data.category is string && data.category.size() <= 100 &&
+        data.language in ['en', 'ur'] &&
+        data.languageReason is string && data.languageReason.size() <= 500 &&
+        data.verificationStatus in ['verified', 'developing', 'needs_review'] &&
+        data.verificationNotes is string && data.verificationNotes.size() <= 3000 &&
+        data.editorialFlags is list && data.editorialFlags.size() <= 20 &&
+        data.groundingSources is list && data.groundingSources.size() <= 20 &&
+        data.visualConcept is map &&
+        isOptString(data, 'imageRefId', 128) &&
+        data.imageStorageType in ['none', 'firestore_media', 'firebase_storage'] &&
+        data.imageFormat in ['landscape', 'square', 'portrait'] &&
+        data.imageTemplate in ['broadsheet', 'breaking', 'masthead', 'split', 'minimal'] &&
+        data.reviewStatus in ['draft', 'approved', 'held_for_review', 'published', 'uncertain'] &&
+        isOptString(data, 'holdReason', 1500) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'postId', 'mimeType', 'format', 'width', 'height', 'byteSize', 'dataBase64', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'postId', 'mimeType', 'format', 'width', 'height', 'byteSize', 'dataBase64', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        isOptString(data, 'postId', 128) &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.format in ['landscape', 'square', 'portrait'] &&
+        data.width is number && data.width >= 100 && data.width <= 2400 &&
+        data.height is number && data.height >= 100 && data.height <= 2400 &&
+        data.byteSize is number && data.byteSize >= 1 && data.byteSize <= 700000 &&
+        data.dataBase64 is string && data.dataBase64.size() >= 1 && data.dataBase64.size() <= 920000 &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPublishingRecord(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'postId', 'articleId', 'idempotencyKey', 'headline', 'headlineFingerprint',
+          'originalSource', 'originalUrl', 'caption', 'hashtags', 'imageRefId', 'language',
+          'publishedAt', 'facebookPageName', 'facebookPageId', 'facebookPostId',
+          'result', 'errorMessage', 'mode'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'postId', 'articleId', 'idempotencyKey', 'headline', 'headlineFingerprint',
+          'originalSource', 'originalUrl', 'caption', 'hashtags', 'imageRefId', 'language',
+          'publishedAt', 'facebookPageName', 'facebookPageId', 'facebookPostId',
+          'result', 'errorMessage', 'mode'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        isOptString(data, 'postId', 128) &&
+        isOptString(data, 'articleId', 128) &&
+        data.idempotencyKey is string && data.idempotencyKey.size() >= 1 && data.idempotencyKey.size() <= 200 &&
+        data.headline is string && data.headline.size() <= 500 &&
+        data.headlineFingerprint is string && data.headlineFingerprint.size() <= 500 &&
+        data.originalSource is string && data.originalSource.size() <= 200 &&
+        data.originalUrl is string && data.originalUrl.size() <= 2048 &&
+        data.caption is string && data.caption.size() <= 7000 &&
+        data.hashtags is list && data.hashtags.size() <= 25 &&
+        isOptString(data, 'imageRefId', 128) &&
+        data.language in ['en', 'ur'] &&
+        data.publishedAt is string && data.publishedAt.size() <= 64 &&
+        data.facebookPageName is string && data.facebookPageName.size() <= 200 &&
+        data.facebookPageId is string && data.facebookPageId.size() <= 128 &&
+        isOptString(data, 'facebookPostId', 200) &&
+        data.result in ['success', 'failed', 'uncertain'] &&
+        isOptString(data, 'errorMessage', 2000) &&
+        data.mode in ['manual', 'automatic'];
+    }
+
+    function isValidDiscoveryRun(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'startedAt', 'finishedAt', 'articlesFound',
+          'newArticles', 'duplicatesMerged', 'feedsSucceeded', 'feedsFailed', 'errorSummary'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerUid', 'startedAt', 'finishedAt', 'articlesFound',
+          'newArticles', 'duplicatesMerged', 'feedsSucceeded', 'feedsFailed', 'errorSummary'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        data.startedAt is string && data.startedAt.size() <= 64 &&
+        data.finishedAt is string && data.finishedAt.size() <= 64 &&
+        data.articlesFound is number && data.articlesFound >= 0 &&
+        data.newArticles is number && data.newArticles >= 0 &&
+        data.duplicatesMerged is number && data.duplicatesMerged >= 0 &&
+        data.feedsSucceeded is number && data.feedsSucceeded >= 0 &&
+        data.feedsFailed is number && data.feedsFailed >= 0 &&
+        isOptString(data, 'errorSummary', 1000);
+    }
+
+    function isValidAppSettings(data) {
+      return data.kind == 'app' &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        data.theme in ['dark', 'light'] &&
+        data.defaultLanguage in ['auto', 'en', 'ur'] &&
+        isValidList(data, 'preferredCategories', 30) &&
+        isValidList(data, 'preferredSources', 100) &&
+        data.aiTone in ['editorial', 'breaking', 'explainer'] &&
+        data.aiLength in ['concise', 'standard', 'detailed'] &&
+        data.includeSourceLinkInCaption is bool &&
+        data.includeHashtags is bool &&
+        data.autoVerifyWithSearch is bool &&
+        data.brandName is string && data.brandName.size() >= 1 && data.brandName.size() <= 60 &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.keys().hasOnly([
+          'ownerUid', 'kind', 'theme', 'defaultLanguage', 'preferredCategories',
+          'preferredSources', 'aiTone', 'aiLength', 'includeSourceLinkInCaption',
+          'includeHashtags', 'autoVerifyWithSearch', 'brandName', 'updatedAt'
+        ]);
+    }
+
+    function isValidAutomationSettings(data) {
+      return data.kind == 'automation' &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        data.enabled is bool &&
+        data.paused is bool &&
+        data.autoDiscoverEnabled is bool &&
+        data.discoveryIntervalMinutes is number && data.discoveryIntervalMinutes >= 15 && data.discoveryIntervalMinutes <= 1440 &&
+        data.maxPostsPerDay is number && data.maxPostsPerDay >= 1 && data.maxPostsPerDay <= 30 &&
+        data.minIntervalMinutes is number && data.minIntervalMinutes >= 15 && data.minIntervalMinutes <= 1440 &&
+        isValidList(data, 'categories', 30) &&
+        isValidList(data, 'preferredLanguages', 5) &&
+        data.minCorroborationSources is number && data.minCorroborationSources >= 1 && data.minCorroborationSources <= 5 &&
+        data.holdBreakingForReview is bool &&
+        data.holdUnverifiedForReview is bool &&
+        data.autoGenerateContent is bool &&
+        data.duplicateDetection is bool &&
+        isOptString(data, 'lastRunAt', 64) &&
+        isOptString(data, 'lastRunSummary', 1000) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64 &&
+        data.keys().hasOnly([
+          'ownerUid', 'kind', 'enabled', 'paused', 'autoDiscoverEnabled',
+          'discoveryIntervalMinutes', 'maxPostsPerDay', 'minIntervalMinutes',
+          'categories', 'preferredLanguages', 'minCorroborationSources',
+          'holdBreakingForReview', 'holdUnverifiedForReview', 'autoGenerateContent',
+          'duplicateDetection', 'lastRunAt', 'lastRunSummary', 'updatedAt'
+        ]);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['ownerUid', 'kind', 'updatedAt']) &&
+        (isValidAppSettings(data) || isValidAutomationSettings(data));
+    }
+
+    function isValidFacebookIntegration(data) {
+      return data.keys().hasAll(['ownerUid', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerUid', 'encryptedUserToken', 'encryptedPageToken', 'encryptedPagesPayload',
+          'tokenExpiresAt', 'selectedPageId', 'selectedPageName', 'selectedPagePicture',
+          'selectedPageCategory', 'availablePagesMeta', 'connectedAt',
+          'lastPublishAt', 'lastPublishResult', 'lastPublishError',
+          'encryptionVersion', 'updatedAt'
+        ]) &&
+        data.ownerUid is string && data.ownerUid == request.auth.uid && data.ownerUid.size() <= 128 &&
+        isOptString(data, 'encryptedUserToken', 8000) &&
+        isOptString(data, 'encryptedPageToken', 8000) &&
+        isOptString(data, 'encryptedPagesPayload', 50000) &&
+        isOptString(data, 'tokenExpiresAt', 64) &&
+        isOptString(data, 'selectedPageId', 128) &&
+        isOptString(data, 'selectedPageName', 200) &&
+        isOptString(data, 'selectedPagePicture', 2048) &&
+        isOptString(data, 'selectedPageCategory', 200) &&
+        isValidList(data, 'availablePagesMeta', 50) &&
+        isOptString(data, 'connectedAt', 64) &&
+        isOptString(data, 'lastPublishAt', 64) &&
+        isOptString(data, 'lastPublishResult', 32) &&
+        isOptString(data, 'lastPublishError', 2000) &&
+        isOptString(data, 'encryptionVersion', 32) &&
+        data.updatedAt is string && data.updatedAt.size() <= 64;
+    }
+
+    match /owners/{ownerId} {
+      allow get: if isSignedIn() && isValidId(ownerId) && request.auth.uid == ownerId && isOwner();
+      allow list: if false;
+      allow create: if isBootstrappedOwnerEmail() && isValidId(ownerId) && ownerId == request.auth.uid && isValidOwner(incoming());
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /articles/{articleId} {
+      allow get: if isOwner() && isValidId(articleId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwner() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwner() && isValidId(articleId) && isValidArticle(incoming());
+      allow update: if isOwner() && isValidId(articleId) && isValidArticle(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'corroborationCount', 'corroboratingSources', 'isTrending', 'trendingReason', 'status'
+        ]);
+      allow delete: if isOwner() && isValidId(articleId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /generated_posts/{postId} {
+      allow get: if isOwner() && isValidId(postId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwner() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwner() && isValidId(postId) && isValidGeneratedPost(incoming());
+      allow update: if isOwner() && isValidId(postId) && isValidGeneratedPost(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'headline', 'summary', 'facebookCaption', 'hashtags', 'sourceAttribution',
+          'language', 'verificationStatus', 'verificationNotes', 'editorialFlags',
+          'groundingSources', 'visualConcept', 'imageRefId', 'imageStorageType',
+          'imageFormat', 'imageTemplate', 'reviewStatus', 'holdReason', 'updatedAt'
+        ]);
+      allow delete: if isOwner() && isValidId(postId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /media_assets/{assetId} {
+      allow get: if isOwner() && isValidId(assetId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwner() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwner() && isValidId(assetId) && isValidMediaAsset(incoming());
+      allow update: if isOwner() && isValidId(assetId) && isValidMediaAsset(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'postId', 'mimeType', 'format', 'width', 'height', 'byteSize', 'dataBase64', 'updatedAt'
+        ]);
+      allow delete: if isOwner() && isValidId(assetId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /publishing_history/{recordId} {
+      allow get: if isOwner() && isValidId(recordId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwner() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwner() && isValidId(recordId) && isValidPublishingRecord(incoming());
+      allow update: if isOwner() && isValidId(recordId) && isValidPublishingRecord(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        existing().result == 'uncertain' &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().idempotencyKey == existing().idempotencyKey &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['result', 'facebookPostId', 'errorMessage']);
+      allow delete: if false;
+    }
+
+    match /discovery_runs/{runId} {
+      allow get: if isOwner() && isValidId(runId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwner() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwner() && isValidId(runId) && isValidDiscoveryRun(incoming());
+      allow update: if false;
+      allow delete: if isOwner() && isValidId(runId) && existing().ownerUid == request.auth.uid;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isOwner() && isValidId(settingId) && existing().ownerUid == request.auth.uid;
+      allow list: if isOwner() && existing().ownerUid == request.auth.uid;
+      allow create: if isOwner() && isValidId(settingId) && settingId in ['app', 'automation'] && isValidSettings(incoming());
+      allow update: if isOwner() && isValidId(settingId) && settingId in ['app', 'automation'] &&
+        isValidSettings(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().kind == existing().kind;
+      allow delete: if false;
+    }
+
+    match /integrations/{integrationId} {
+      allow get: if isOwner() && isValidId(integrationId) && existing().ownerUid == request.auth.uid;
+      allow list: if false;
+      allow create: if isOwner() && isValidId(integrationId) && integrationId == 'facebook' && isValidFacebookIntegration(incoming());
+      allow update: if isOwner() && isValidId(integrationId) && integrationId == 'facebook' &&
+        isValidFacebookIntegration(incoming()) &&
+        existing().ownerUid == request.auth.uid &&
+        incoming().ownerUid == existing().ownerUid;
+      allow delete: if isOwner() && isValidId(integrationId) && integrationId == 'facebook' && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

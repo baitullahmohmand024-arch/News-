@@ -1,0 +1,206 @@
+{
+  "entities": {
+    "Owner": {
+      "title": "Owner",
+      "description": "Authorized TrendPulse AI owner account.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "claimedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "email", "claimedAt"]
+    },
+    "Article": {
+      "title": "Article",
+      "description": "Discovered news article from verified RSS feeds.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "legacyId": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "summary": { "type": "string", "maxLength": 2000 },
+        "url": { "type": "string", "minLength": 8, "maxLength": 2048 },
+        "urlHash": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "titleFingerprint": { "type": "string", "maxLength": 500 },
+        "source": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 100 },
+        "language": { "type": "string", "enum": ["en", "ur"] },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "discoveredAt": { "type": "string", "maxLength": 64 },
+        "isTrending": { "type": "boolean" },
+        "trendingReason": { "type": "string", "maxLength": 600 },
+        "corroborationCount": { "type": "number" },
+        "corroboratingSources": { "type": "array" },
+        "status": { "type": "string", "enum": ["new", "drafted", "published", "held", "ignored"] }
+      },
+      "required": ["ownerUid", "title", "url", "urlHash", "titleFingerprint", "source", "category", "country", "language", "publishedAt", "discoveredAt", "isTrending", "corroborationCount", "status"]
+    },
+    "GeneratedPost": {
+      "title": "GeneratedPost",
+      "description": "Gemini AI-generated original news post referencing an external media asset ID.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "legacyId": { "type": "number" },
+        "articleId": { "type": "string", "maxLength": 128 },
+        "headline": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "summary": { "type": "string", "maxLength": 2500 },
+        "facebookCaption": { "type": "string", "minLength": 1, "maxLength": 6000 },
+        "hashtags": { "type": "array" },
+        "sourceAttribution": { "type": "string", "maxLength": 500 },
+        "originalUrl": { "type": "string", "maxLength": 2048 },
+        "sourceName": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 100 },
+        "language": { "type": "string", "enum": ["en", "ur"] },
+        "languageReason": { "type": "string", "maxLength": 500 },
+        "verificationStatus": { "type": "string", "enum": ["verified", "developing", "needs_review"] },
+        "verificationNotes": { "type": "string", "maxLength": 3000 },
+        "editorialFlags": { "type": "array" },
+        "groundingSources": { "type": "array" },
+        "visualConcept": { "type": "object" },
+        "imageRefId": { "type": "string", "maxLength": 128 },
+        "imageStorageType": { "type": "string", "enum": ["none", "firestore_media", "firebase_storage"] },
+        "imageFormat": { "type": "string", "enum": ["landscape", "square", "portrait"] },
+        "imageTemplate": { "type": "string", "enum": ["broadsheet", "breaking", "masthead", "split", "minimal"] },
+        "reviewStatus": { "type": "string", "enum": ["draft", "approved", "held_for_review", "published", "uncertain"] },
+        "holdReason": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "articleId", "headline", "summary", "facebookCaption", "sourceAttribution", "originalUrl", "sourceName", "category", "language", "verificationStatus", "visualConcept", "imageFormat", "imageTemplate", "reviewStatus", "createdAt", "updatedAt"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Compressed Facebook-ready editorial graphic stored separately from post documents.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "postId": { "type": "string", "maxLength": 128 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "format": { "type": "string", "enum": ["landscape", "square", "portrait"] },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "byteSize": { "type": "number" },
+        "dataBase64": { "type": "string", "maxLength": 900000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "mimeType", "format", "width", "height", "byteSize", "dataBase64", "createdAt", "updatedAt"]
+    },
+    "PublishingRecord": {
+      "title": "PublishingRecord",
+      "description": "Permanent audit record of manual and automatic Facebook publishing attempts.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "postId": { "type": "string", "maxLength": 128 },
+        "articleId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 200 },
+        "headline": { "type": "string", "maxLength": 500 },
+        "headlineFingerprint": { "type": "string", "maxLength": 500 },
+        "originalSource": { "type": "string", "maxLength": 200 },
+        "originalUrl": { "type": "string", "maxLength": 2048 },
+        "caption": { "type": "string", "maxLength": 7000 },
+        "hashtags": { "type": "array" },
+        "imageRefId": { "type": "string", "maxLength": 128 },
+        "language": { "type": "string", "enum": ["en", "ur"] },
+        "publishedAt": { "type": "string", "maxLength": 64 },
+        "facebookPageName": { "type": "string", "maxLength": 200 },
+        "facebookPageId": { "type": "string", "maxLength": 128 },
+        "facebookPostId": { "type": "string", "maxLength": 200 },
+        "result": { "type": "string", "enum": ["success", "failed", "uncertain"] },
+        "errorMessage": { "type": "string", "maxLength": 2000 },
+        "mode": { "type": "string", "enum": ["manual", "automatic"] }
+      },
+      "required": ["ownerUid", "idempotencyKey", "headline", "headlineFingerprint", "originalSource", "originalUrl", "caption", "language", "publishedAt", "result", "mode"]
+    },
+    "DiscoveryRun": {
+      "title": "DiscoveryRun",
+      "description": "Summary record of an RSS news discovery scan.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "finishedAt": { "type": "string", "maxLength": 64 },
+        "articlesFound": { "type": "number" },
+        "newArticles": { "type": "number" },
+        "duplicatesMerged": { "type": "number" },
+        "feedsSucceeded": { "type": "number" },
+        "feedsFailed": { "type": "number" },
+        "errorSummary": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["ownerUid", "startedAt", "finishedAt", "articlesFound", "newArticles", "duplicatesMerged", "feedsSucceeded", "feedsFailed"]
+    },
+    "SettingsDoc": {
+      "title": "SettingsDoc",
+      "description": "Application or automation settings document.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["app", "automation"] },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "kind", "updatedAt"]
+    },
+    "FacebookIntegration": {
+      "title": "FacebookIntegration",
+      "description": "AES-256-GCM encrypted Meta Facebook Page tokens and public metadata.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "encryptedUserToken": { "type": "string", "maxLength": 8000 },
+        "encryptedPageToken": { "type": "string", "maxLength": 8000 },
+        "encryptedPagesPayload": { "type": "string", "maxLength": 50000 },
+        "tokenExpiresAt": { "type": "string", "maxLength": 64 },
+        "selectedPageId": { "type": "string", "maxLength": 128 },
+        "selectedPageName": { "type": "string", "maxLength": 200 },
+        "selectedPagePicture": { "type": "string", "maxLength": 2048 },
+        "selectedPageCategory": { "type": "string", "maxLength": 200 },
+        "availablePagesMeta": { "type": "array" },
+        "connectedAt": { "type": "string", "maxLength": 64 },
+        "lastPublishAt": { "type": "string", "maxLength": 64 },
+        "lastPublishResult": { "type": "string", "maxLength": 32 },
+        "lastPublishError": { "type": "string", "maxLength": 2000 },
+        "encryptionVersion": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/owners/{ownerId}": {
+      "schema": { "$ref": "#/entities/Owner" },
+      "description": "Authorized owner identity record."
+    },
+    "/articles/{articleId}": {
+      "schema": { "$ref": "#/entities/Article" },
+      "description": "Discovered news articles with duplicate and corroboration metadata."
+    },
+    "/generated_posts/{postId}": {
+      "schema": { "$ref": "#/entities/GeneratedPost" },
+      "description": "AI-generated editorial posts referencing media_assets by ID."
+    },
+    "/media_assets/{assetId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Compressed JPEG/PNG editorial graphics stored separately from post documents."
+    },
+    "/publishing_history/{recordId}": {
+      "schema": { "$ref": "#/entities/PublishingRecord" },
+      "description": "Immutable/audit publishing log including Meta post IDs and uncertain states."
+    },
+    "/discovery_runs/{runId}": {
+      "schema": { "$ref": "#/entities/DiscoveryRun" },
+      "description": "News discovery scan summaries."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SettingsDoc" },
+      "description": "App and automation settings."
+    },
+    "/integrations/{integrationId}": {
+      "schema": { "$ref": "#/entities/FacebookIntegration" },
+      "description": "Encrypted Facebook OAuth credentials and selected Page state."
+    }
+  }
+}
