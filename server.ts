@@ -47,7 +47,7 @@ import {
 } from './server/services/serverImageRenderer.ts';
 import { NEWS_CATEGORIES } from './src/types.ts';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const app = express();
 
 app.set('trust proxy', 1);
@@ -1138,8 +1138,13 @@ async function bootstrap() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
     console.log(`TrendPulse AI server running on http://0.0.0.0:${PORT} (Firestore + Owner Auth)`);
+  });
+
+  process.on('SIGTERM', () => {
+    console.log('SIGTERM received, shutting down TrendPulse AI server gracefully...');
+    server.close(() => process.exit(0));
   });
 }
 

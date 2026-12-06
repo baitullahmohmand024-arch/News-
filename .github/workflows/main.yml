@@ -1,0 +1,286 @@
+name: Deploy TrendPulse AI to Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Cancel superseded runs on the same branch to prevent overlapping deployments
+concurrency:
+  group: deploy-cloud-run-${{ github.ref }}
+  cancel-in-progress: false
+
+# Required for keyless Google Cloud Workload Identity Federation (OIDC)
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  GCP_REGION: asia-southeast1
+  AR_REPOSITORY: trendpulse-ai
+  SERVICE_NAME: trendpulse-ai-prod
+  META_GRAPH_VERSION: v21.0
+
+jobs:
+  build-and-deploy:
+    name: Validate, Build & Deploy to Cloud Run
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies & verify TypeScript + Vite build
+        run: |
+          npm install --no-audit --no-fund
+          npm run lint
+          npm run build
+
+      - name: Validate required GitHub Secrets
+        env:
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+        run: |
+          missing=""
+          [ -z "$GCP_PROJECT_ID" ] && missing="$missing GCP_PROJECT_ID"
+          [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && missing="$missing GCP_WORKLOAD_IDENTITY_PROVIDER"
+          [ -z "$GCP_SERVICE_ACCOUNT" ] && missing="$missing GCP_SERVICE_ACCOUNT"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub repository secret(s):$missing"
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Resolve deployment region and image tag
+        id: meta
+        env:
+          CUSTOM_REGION: ${{ secrets.GCP_REGION }}
+          CUSTOM_SERVICE: ${{ secrets.CLOUD_RUN_SERVICE_NAME }}
+        run: |
+          REGION="${CUSTOM_REGION:-$GCP_REGION}"
+          SERVICE="${CUSTOM_SERVICE:-$SERVICE_NAME}"
+          IMAGE="${REGION}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${AR_REPOSITORY}/${SERVICE}:${{ github.sha }}"
+          IMAGE_LATEST="${REGION}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/${AR_REPOSITORY}/${SERVICE}:latest"
+          echo "region=${REGION}" >> "$GITHUB_OUTPUT"
+          echo "service=${SERVICE}" >> "$GITHUB_OUTPUT"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+          echo "image_latest=${IMAGE_LATEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure Artifact Registry repository exists
+        run: |
+          if ! gcloud artifacts repositories describe "${AR_REPOSITORY}" \
+            --location="${{ steps.meta.outputs.region }}" >/dev/null 2>&1; then
+            gcloud artifacts repositories create "${AR_REPOSITORY}" \
+              --repository-format=docker \
+              --location="${{ steps.meta.outputs.region }}" \
+              --description="TrendPulse AI production container images"
+          fi
+
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${{ steps.meta.outputs.region }}-docker.pkg.dev" --quiet
+
+      - name: Build and push Docker image
+        run: |
+          docker build \
+            --tag "${{ steps.meta.outputs.image }}" \
+            --tag "${{ steps.meta.outputs.image_latest }}" \
+            .
+          docker push "${{ steps.meta.outputs.image }}"
+          docker push "${{ steps.meta.outputs.image_latest }}"
+
+      - name: Build Secret Manager mappings
+        id: sm
+        run: |
+          set -euo pipefail
+          # Required secret: fail early if GEMINI_API_KEY does not exist in Secret Manager
+          if ! gcloud secrets describe "GEMINI_API_KEY" >/dev/null 2>&1; then
+            echo "::error::Required Google Cloud Secret Manager secret 'GEMINI_API_KEY' was not found in project ${{ secrets.GCP_PROJECT_ID }}."
+            exit 1
+          fi
+          MAPPINGS="GEMINI_API_KEY=GEMINI_API_KEY:latest"
+
+          # Optional production secrets (automatically mounted once created in Secret Manager)
+          for secret_name in \
+            TOKEN_ENCRYPTION_KEY \
+            META_APP_ID \
+            META_APP_SECRET \
+            META_LOGIN_CONFIG_ID \
+            OWNER_UID \
+            GNEWS_API_KEY
+          do
+            if gcloud secrets describe "${secret_name}" >/dev/null 2>&1; then
+              # Check for an enabled version without reading the secret value (least privilege)
+              if [ -n "$(gcloud secrets versions list "${secret_name}" --filter="state:ENABLED" --limit=1 --format="value(name)" 2>/dev/null || true)" ]; then
+                MAPPINGS="${MAPPINGS},${secret_name}=${secret_name}:latest"
+                echo "Mounting Secret Manager secret: ${secret_name}"
+              else
+                echo "::warning::Secret '${secret_name}' exists but has no enabled version; skipping mount."
+              fi
+            else
+              echo "Optional secret '${secret_name}' not yet created in Secret Manager; skipping."
+            fi
+          done
+
+          echo "secret_mappings=${MAPPINGS}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy container to Google Cloud Run
+        id: deploy
+        env:
+          OWNER_EMAIL_SECRET: ${{ secrets.OWNER_EMAIL }}
+          RUNTIME_SA: ${{ secrets.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+          CUSTOM_APP_URL: ${{ secrets.PROD_APP_URL }}
+        run: |
+          set -euo pipefail
+          ENV_VARS="NODE_ENV=production,META_GRAPH_VERSION=${META_GRAPH_VERSION}"
+          if [ -n "${OWNER_EMAIL_SECRET}" ]; then
+            ENV_VARS="${ENV_VARS},OWNER_EMAIL=${OWNER_EMAIL_SECRET}"
+          fi
+          if [ -n "${CUSTOM_APP_URL}" ]; then
+            CLEAN_URL="${CUSTOM_APP_URL%/}"
+            ENV_VARS="${ENV_VARS},APP_URL=${CLEAN_URL}"
+          fi
+
+          EXTRA_ARGS=()
+          if [ -n "${RUNTIME_SA}" ]; then
+            EXTRA_ARGS+=(--service-account="${RUNTIME_SA}")
+          fi
+
+          gcloud run deploy "${{ steps.meta.outputs.service }}" \
+            --image="${{ steps.meta.outputs.image }}" \
+            --region="${{ steps.meta.outputs.region }}" \
+            --platform=managed \
+            --port=8080 \
+            --memory=1Gi \
+            --cpu=1 \
+            --timeout=120 \
+            --min-instances=0 \
+            --max-instances=3 \
+            --allow-unauthenticated \
+            --set-env-vars="${ENV_VARS}" \
+            --set-secrets="${{ steps.sm.outputs.secret_mappings }}" \
+            "${EXTRA_ARGS[@]}" \
+            --quiet
+
+          SERVICE_URL="$(gcloud run services describe "${{ steps.meta.outputs.service }}" \
+            --region="${{ steps.meta.outputs.region }}" \
+            --format='value(status.url)')"
+
+          if [ -z "${SERVICE_URL}" ]; then
+            echo "::error::Failed to retrieve deployed Cloud Run service URL."
+            exit 1
+          fi
+
+          FINAL_APP_URL="${CUSTOM_APP_URL:-$SERVICE_URL}"
+          FINAL_APP_URL="${FINAL_APP_URL%/}"
+
+          # Ensure APP_URL always matches the live production URL (for exact Meta OAuth callback URI)
+          if [ -z "${CUSTOM_APP_URL}" ]; then
+            CURRENT_APP_URL="$(gcloud run services describe "${{ steps.meta.outputs.service }}" \
+              --region="${{ steps.meta.outputs.region }}" \
+              --format="value(spec.template.spec.containers[0].env[?name=='APP_URL'].value)" 2>/dev/null || true)"
+            if [ "${CURRENT_APP_URL}" != "${FINAL_APP_URL}" ]; then
+              echo "Syncing APP_URL to deployed Cloud Run URL: ${FINAL_APP_URL}"
+              gcloud run services update "${{ steps.meta.outputs.service }}" \
+                --region="${{ steps.meta.outputs.region }}" \
+                --update-env-vars="APP_URL=${FINAL_APP_URL}" \
+                --quiet
+            fi
+          fi
+
+          echo "service_url=${SERVICE_URL}" >> "$GITHUB_OUTPUT"
+          echo "app_url=${FINAL_APP_URL}" >> "$GITHUB_OUTPUT"
+          echo "callback_url=${FINAL_APP_URL}/auth/facebook/callback" >> "$GITHUB_OUTPUT"
+
+      - name: Verify production deployment & security gates
+        env:
+          SERVICE_URL: ${{ steps.deploy.outputs.service_url }}
+        run: |
+          set -euo pipefail
+          echo "Verifying ${SERVICE_URL} ..."
+
+          # 1. Retry /api/health until ready (up to 60s for cold start)
+          HEALTH_OK=false
+          HEALTH_BODY=""
+          for i in $(seq 1 12); do
+            HTTP_CODE="$(curl -sS -m 10 -o /tmp/health.json -w "%{http_code}" "${SERVICE_URL}/api/health" || echo "000")"
+            if [ "${HTTP_CODE}" = "200" ]; then
+              HEALTH_BODY="$(cat /tmp/health.json)"
+              if echo "${HEALTH_BODY}" | node -e "
+                const fs = require('fs');
+                const d = JSON.parse(fs.readFileSync(0, 'utf8'));
+                if (d.ok !== true || d.authRequired !== true || d.database !== 'firestore') {
+                  process.exit(1);
+                }
+              "; then
+                HEALTH_OK=true
+                break
+              fi
+            fi
+            echo "Attempt ${i}/12: /api/health returned HTTP ${HTTP_CODE}, retrying in 5s..."
+            sleep 5
+          done
+
+          if [ "${HEALTH_OK}" != "true" ]; then
+            echo "::error::Production /api/health verification failed!"
+            cat /tmp/health.json 2>/dev/null || true
+            exit 1
+          fi
+          echo "PASS: /api/health -> ${HEALTH_BODY}"
+
+          # 2. Confirm frontend SPA loads
+          ROOT_CODE="$(curl -sS -m 10 -o /dev/null -w "%{http_code}" "${SERVICE_URL}/")"
+          if [ "${ROOT_CODE}" != "200" ]; then
+            echo "::error::Frontend GET / returned HTTP ${ROOT_CODE} (expected 200)."
+            exit 1
+          fi
+          echo "PASS: GET / -> HTTP 200"
+
+          # 3. Confirm protected APIs reject unauthenticated requests with 401
+          AUTH_CODE="$(curl -sS -m 10 -o /dev/null -w "%{http_code}" "${SERVICE_URL}/api/dashboard")"
+          if [ "${AUTH_CODE}" != "401" ]; then
+            echo "::error::Security check failed! Unauthenticated GET /api/dashboard returned HTTP ${AUTH_CODE} (expected 401)."
+            exit 1
+          fi
+          echo "PASS: Unauthenticated GET /api/dashboard -> HTTP 401"
+
+          # 4. Confirm Meta OAuth callback route is publicly reachable and validates params
+          CB_CODE="$(curl -sS -m 10 -o /dev/null -w "%{http_code}" "${SERVICE_URL}/auth/facebook/callback")"
+          if [ "${CB_CODE}" != "400" ]; then
+            echo "::error::Meta OAuth callback check returned HTTP ${CB_CODE} (expected 400 when code/state missing)."
+            exit 1
+          fi
+          echo "PASS: GET /auth/facebook/callback (no params) -> HTTP 400"
+
+          # Write summary report in GitHub Actions UI
+          {
+            echo "## TrendPulse AI — Production Deployment Verified"
+            echo ""
+            echo "- **Production URL:** \`${{ steps.deploy.outputs.app_url }}\`"
+            echo "- **Cloud Run Service:** \`${{ steps.meta.outputs.service }}\` (\`${{ steps.meta.outputs.region }}\`)"
+            echo "- **Commit:** \`${{ github.sha }}\`"
+            echo "- **Health Check:** \`${SERVICE_URL}/api/health\` — HTTP 200"
+            echo "- **Auth Gate Check:** \`/api/dashboard\` (unauth) — HTTP 401"
+            echo "- **Facebook OAuth Callback URI:** \`${{ steps.deploy.outputs.callback_url }}\`"
+            echo ""
+            echo "\`\`\`json"
+            echo "${HEALTH_BODY}"
+            echo "\`\`\`"
+          } >> "$GITHUB_STEP_SUMMARY"
